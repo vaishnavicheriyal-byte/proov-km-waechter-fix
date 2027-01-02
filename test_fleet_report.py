@@ -12,5 +12,11 @@ def test_summary_counts_due_cars():
     assert fleet_summary(SAMPLE)["due"] == 1
 
 
-# TODO(you): with IBM Bob, ADD a test that fleet_summary does NOT crash when a car has no
-# "last_service_km" reading (like VOS-7788 in fleet_sample.json). It crashes today. Make it pass.
+def test_summary_does_not_crash_without_last_service_reading():
+    # VOS-7788 has no "last_service_km": it must not crash the report, must not be counted as
+    # due, and must not drag the average wear down.
+    fleet = SAMPLE + [{"id": "VOS-7788", "odometer": 92000}]
+    summary = fleet_summary(fleet)
+    assert summary["count"] == 3
+    assert summary["due"] == 1
+    assert abs(summary["average_wear"] - fleet_summary(SAMPLE)["average_wear"]) < 1e-9

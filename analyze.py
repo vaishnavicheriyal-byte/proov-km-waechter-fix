@@ -1,24 +1,43 @@
 # analyze.py
-# Make KM-Waechter smarter. The 80% rule only warns you once a car is nearly worn. Here you find
-# which cars are most likely to break down SOON, from their history, and rank them by risk, so the
-# fleet team fixes the risky ones first.
+# SUMMARY: Cars break down when they have gone long since their last service (correlation +0.40
+# with breakdown) and when they are driven hard every day (avg_daily_km +0.25; load_factor +0.22
+# says the same thing, the two move together at 0.88). Total mileage and age do NOT matter
+# (correlation 0.00 for both: breakdown cars average 53,448 km / 5.9 years, the others 53,302 km / 5.9).
 #
-# fleet_history.csv has one row per car (120 of them) and a "broke_down" column (1 = it later
-# broke down).
-#
-# TODO(you), with IBM Bob and pandas:
-#   1. Load fleet_history.csv.
-#   2. Find which columns actually separate the cars that broke down from those that did not.
-#      Do not assume. Compare the two groups column by column and let the numbers answer.
-#      (Total mileage and age look like the obvious answers. Check whether they really are.)
-#   3. Build a simple risk score from 0 to 100 for each car, from the columns that DO separate.
-#      No heavy machine learning needed.
-#   4. Print the cars ranked by risk, highest first.
-#   5. Write a two-line summary at the top of this file: which factors matter most, and why.
+# Risk score: 0-100, the weighted average of each car's percentile rank on km_since_service and
+# avg_daily_km, with weights proportional to how strongly each column tracks breakdowns.
 
 import pandas as pd
 
-df = pd.read_csv("fleet_history.csv")
-print(df.head())
+FACTORS = ["km_since_service", "avg_daily_km"]
 
-# your analysis here
+
+def main() -> None:
+    """Show which columns separate the broken-down cars, then print the cars ranked by risk."""
+    df = pd.read_csv("fleet_history.csv")
+
+    print("Average per column, cars that did not break down (0) vs did (1):")
+    columns = ["odometer_km", "age_years", "km_since_service", "avg_daily_km", "load_factor"]
+    print(df.groupby("broke_down")[columns].mean().round(2).T)
+    correlation = df[columns + ["broke_down"]].corr()["broke_down"].drop("broke_down")
+    print("\nCorrelation with breakdown:")
+    print(correlation.round(3))
+
+    weights = correlation[FACTORS] / correlation[FACTORS].sum()
+    df["risk_score"] = 100 * sum(df[col].rank(pct=True) * w for col, w in weights.items())
+
+    print("\nWeights:", {col: round(w, 2) for col, w in weights.items()})
+    print("Average risk score, no breakdown vs breakdown:")
+    print(df.groupby("broke_down")["risk_score"].mean().round(1))
+    top = df.nlargest(len(df) // 4, "risk_score")
+    print(f"Of the {len(top)} highest-risk cars, {top['broke_down'].mean():.0%} broke down "
+          f"(whole fleet: {df['broke_down'].mean():.0%}).")
+
+    print("\nCars ranked by risk, highest first:")
+    ranked = df.sort_values("risk_score", ascending=False)
+    print(ranked[["car_id", "risk_score", "km_since_service", "avg_daily_km", "broke_down"]]
+          .round({"risk_score": 1}).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
